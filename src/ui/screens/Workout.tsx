@@ -233,6 +233,7 @@ export default function Workout({ onExit, onFinished, onError }: Props) {
       {resting && (
         <RestTimer remainingMs={remaining} onSkip={() => void skip()}
           nextLabel={nextId ? lib[nextId]?.name : undefined}
+          sameExercise={!!nextId && nextId === session.lastLoggedExerciseId}
           minimized={restMin} onMinimize={() => setRestMin(true)} onExpand={() => setRestMin(false)} />
       )}
     </main>

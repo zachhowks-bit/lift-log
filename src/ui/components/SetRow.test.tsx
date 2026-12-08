@@ -66,3 +66,38 @@ describe('warmupText', () => {
     expect(warmupText(59, 2.5)).toBe('Warm up first: 30 kg × 8, then 45 kg × 4. Log them as Warm-up.');
   });
 });
+
+describe('coaching hints (from the Dec 2026 workout review)', () => {
+  const plan = { weight: 70, sets: 3, repMax: 12 };
+  const kind = (name: string) => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Set type' })).getByRole('radio', { name }));
+
+  it('going well over the planned weight on set 1 explains why to start at it', () => {
+    setup({ defaultWeight: 70, plan });
+    expect(screen.queryByRole('note')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '80' } });
+    expect(screen.getByRole('note').textContent).toBe(
+      'Heavier than today’s 70 kg. Starting at 70 kg keeps all 3 sets in range; it goes up once you hit 12.');
+    fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '72.5' } }); // within 5%: fine
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('0 reps left on an early set suggests stopping short; the last set is fine', () => {
+    setup({ plan, defaultWeight: 70 });
+    fireEvent.click(rir('0'));
+    expect(screen.getByRole('note').textContent).toBe('Early set: stop 1–2 reps short so your later sets don’t crash.');
+    cleanup();
+    setup({ plan, setNumber: 3, defaultWeight: 70 });
+    fireEvent.click(rir('0'));
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('a drop set on a compound gets a tip; on an isolation move it does not', () => {
+    setup({ plan });
+    kind('Drop set');
+    expect(screen.getByRole('note').textContent).toBe('Drop sets on compound moves cost your next sets. Save them for the last set of an isolation move.');
+    cleanup();
+    setup({ plan, exercise: { ...EX, type: 'I' } });
+    kind('Drop set');
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+});

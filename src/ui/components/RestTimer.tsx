@@ -9,12 +9,14 @@ interface Props {
   onMinimize?: () => void;
   minimized?: boolean;
   onExpand?: () => void;
+  /** The next set is the same exercise: say why the full rest matters. */
+  sameExercise?: boolean;
 }
 
 export const HOLD_MS = 600;
 
 /** Full-screen rest countdown. Render only while rest is running. */
-export default function RestTimer({ remainingMs, nextLabel, onSkip, onMinimize, minimized, onExpand }: Props) {
+export default function RestTimer({ remainingMs, nextLabel, onSkip, onMinimize, minimized, onExpand, sameExercise }: Props) {
   const [holding, setHolding] = useState(false);
   const timer = useRef<number | null>(null);
 
@@ -50,6 +52,7 @@ export default function RestTimer({ remainingMs, nextLabel, onSkip, onMinimize, 
       <p className="rest-label">Rest</p>
       <p className="rest-clock" role="timer" aria-live="off">{formatClock(remainingMs)}</p>
       {nextLabel && <p className="rest-next">Next: {nextLabel}</p>}
+      {sameExercise && <p className="rest-why">Same exercise next: the full rest keeps your reps up.</p>}
       <button type="button" className={holding ? 'hold-btn hold-on' : 'hold-btn'}
         onPointerDown={start} onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel}
         onContextMenu={(e) => e.preventDefault()}>

@@ -18,6 +18,8 @@ interface Props {
   initial?: SetLog;
   /** Button text; defaults to "Log set N". */
   submitLabel?: string;
+  /** Today's plan for this exercise: drives the coaching hints. */
+  plan?: { weight: number | null; sets: number; repMax: number };
 }
 
 type KindChoice = 'work' | SetKind;
@@ -32,9 +34,30 @@ const KNEE_OPTIONS = Array.from({ length: 11 }, (_, i) => ({ value: i, text: Str
 
 const roundStep = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * One short nudge while logging, from the Dec 2026 review of the owner's workouts: most sets went
+ * to failure, drop sets were used on compounds, and set 1 often started above the plan, so reps
+ * crashed by set 3. Shown, never enforced.
+ */
+export function coachingTip(
+  kind: KindChoice, ex: Exercise, setNumber: number, weight: number, rir: number | null,
+  plan: { weight: number | null; sets: number; repMax: number },
+): string | null {
+  if (kind === 'drop') {
+    return ex.type === 'I' ? null
+      : 'Drop sets on compound moves cost your next sets. Save them for the last set of an isolation move.';
+  }
+  if (kind !== 'work') return null;
+  if (setNumber === 1 && plan.weight && Number.isFinite(weight) && weight > plan.weight * 1.05) {
+    return `Heavier than today’s ${plan.weight} kg. Starting at ${plan.weight} kg keeps all ${plan.sets} sets in range; it goes up once you hit ${plan.repMax}.`;
+  }
+  if (rir === 0 && setNumber < plan.sets) return 'Early set: stop 1–2 reps short so your later sets don’t crash.';
+  return null;
+}
+
 /** Input for one set: logging the next set, or editing a logged one. */
 export default function SetRow({
-  exercise, setNumber, defaultWeight, defaultReps, defaultKnee, calibrationHint, locked, onLog, initial, submitLabel,
+  exercise, setNumber, defaultWeight, defaultReps, defaultKnee, calibrationHint, locked, onLog, initial, submitLabel, plan,
 }: Props) {
   const startWeight = initial ? initial.weight : defaultWeight;
   const [weight, setWeight] = useState(startWeight === null ? '' : String(startWeight));
@@ -72,6 +95,7 @@ export default function SetRow({
   };
 
   const id = `w-${exercise.id}${initial ? '-edit' : ''}`;
+  const tip = initial || !plan ? null : coachingTip(kind, exercise, setNumber, w, rir, plan);
   const label = submitLabel ?? (kind === 'work' ? `Log set ${setNumber}` : kind === 'warmup' ? 'Log warm-up' : 'Log drop set');
   return (
     <div className={initial ? 'set-row set-row-edit' : 'set-row'}>
@@ -93,6 +117,7 @@ export default function SetRow({
       </div>
       {!warmup && <Chips label="Reps left" options={RIR_OPTIONS} value={rir} onChange={setRir} />}
       {exercise.lower && <Chips label="Knee pain" options={KNEE_OPTIONS} value={knee} onChange={setKnee} small />}
+      {tip && <p className="coach" role="note">{tip}</p>}
       <div className="log-line">
         <button type="button" className="btn btn-primary btn-log"
           disabled={(locked && kind !== 'drop') || busy} onClick={() => void submit()}>

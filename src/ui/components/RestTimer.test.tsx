@@ -78,3 +78,13 @@ describe('RestTimer', () => {
     expect(onSkip).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('RestTimer same-exercise hint', () => {
+  it('says why to let it run when the next set is the same exercise', () => {
+    render(<RestTimer remainingMs={60_000} onSkip={() => {}} nextLabel="Lat pulldown" sameExercise />);
+    expect(screen.getByText('Same exercise next: the full rest keeps your reps up.')).toBeTruthy();
+    cleanup();
+    render(<RestTimer remainingMs={60_000} onSkip={() => {}} nextLabel="Face pull" />);
+    expect(screen.queryByText(/Same exercise next/)).toBeNull();
+  });
+});

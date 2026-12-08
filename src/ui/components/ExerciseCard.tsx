@@ -70,7 +70,8 @@ export default function ExerciseCard({
           {exercise && (
             <SetRow key={entry.sets.length} exercise={exercise} setNumber={done + 1} defaultWeight={defaultWeight}
               defaultReps={defaultReps} defaultKnee={defaultKnee} locked={locked} onLog={onLog}
-              calibrationHint={calibrating ? hint : undefined} />
+              calibrationHint={calibrating ? hint : undefined}
+              plan={{ weight: p.weight, sets: p.sets, repMax: p.repMax }} />
           )}
           {entry.sets.length === 0 && (
             <button type="button" className="btn btn-ghost" onClick={onSwap}>Swap exercise</button>
