@@ -7,6 +7,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function statsLine(w: WorkoutSummary): string {
   const parts = [plural(w.exercises, 'exercise'), plural(w.sets, 'set')];
+  if (w.gymName) parts.unshift(w.gymName);
   if (w.durationMin !== null) parts.push(`${w.durationMin} min`);
   return parts.join(', ');
 }

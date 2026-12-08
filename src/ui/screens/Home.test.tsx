@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, ensureSeeded } from '../../db/db';
 import App from '../App';
@@ -46,5 +46,18 @@ describe('Home', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
     expect(await screen.findByRole('button', { name: 'Skip this workout' })).toBeTruthy();
+  });
+});
+
+describe('Home gym picker', () => {
+  it('adds a gym, switches to it, and the workout shows where you are', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Gym: Usual gym. Change gym' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Which gym?' });
+    fireEvent.change(within(sheet).getByLabelText('Add a gym'), { target: { value: 'Celebrity Fitness' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add and switch' }));
+    expect(await screen.findByRole('button', { name: 'Gym: Celebrity Fitness. Change gym' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(await screen.findByText('Block 1 · Round 1 · Celebrity Fitness')).toBeTruthy();
   });
 });

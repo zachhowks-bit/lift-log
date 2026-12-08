@@ -1,7 +1,7 @@
 import { EXERCISES, LEGACY_SLOTS, SLOT_ORDER, TEMPLATES, initialProgramState } from '../data/library';
-import { SCHEMA_VERSION } from '../types';
 import type { LegacySlotId, Muscle, ProgramState, Session, SessionSlot } from '../types';
 import type { LiftLogDB } from './db';
+import { mergeDuplicates } from './merge';
 
 /** Where the new rotation continues after the last workout done on the old Upper/Lower plan. */
 const NEXT_AFTER_LEGACY: Record<LegacySlotId, number> = {
@@ -55,8 +55,17 @@ export async function migrateToV2(db: LiftLogDB): Promise<boolean> {
   } else {
     await db.programState.put(fresh);
   }
-  await db.settings.put({ lastBackupAt: null, ...settings, id: 'main', schemaVersion: SCHEMA_VERSION });
+  await db.settings.put({ lastBackupAt: null, ...settings, id: 'main', schemaVersion: 2 });
   return true;
+}
+
+/** v2 → v3: merge own exercises that duplicate a library exercise (once; later ones are left alone). */
+export async function migrateToV3(db: LiftLogDB): Promise<[string, string][]> {
+  const settings = await db.settings.get('main');
+  if (!settings || settings.schemaVersion >= 3) return [];
+  const merged = await mergeDuplicates(db);
+  await db.settings.put({ ...settings, schemaVersion: 3 });
+  return merged;
 }
 
 /**

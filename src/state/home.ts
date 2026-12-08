@@ -4,7 +4,7 @@ import { targetRirLabel, weekInBlock } from '../engine/block';
 import { backupOverdue, kneeRisingNow } from './progress';
 import { getActiveSession, isCheckInDue } from './session';
 import { listWorkouts, type WorkoutSummary } from './history';
-import type { SessionSlot } from '../types';
+import { MAIN_GYM, type Gym, type SessionSlot } from '../types';
 
 export interface HomeInfo {
   /** Slot of the in-progress session if any, else the next slot to start. */
@@ -20,6 +20,9 @@ export interface HomeInfo {
   skipped: { slot: SessionSlot; slotName: string; at: number } | null;
   /** Short name of the next workout, for the Skip button. */
   slotShort: string;
+  /** Where you're training (the open workout's gym while one is open). */
+  gym: Gym;
+  gyms: Gym[];
   /** Up to 3 latest finished workouts, newest first. */
   recent: WorkoutSummary[];
   backupOverdue: boolean;
@@ -51,6 +54,8 @@ export async function getHomeInfo(now: number): Promise<HomeInfo> {
     makeUp: !!active?.makeUp,
     skipped: !active && state.skipped ? { ...state.skipped, slotName: SLOT_NAMES[state.skipped.slot] } : null,
     slotShort: SLOT_SHORT[slot],
+    gyms: state.gyms?.length ? state.gyms : [MAIN_GYM],
+    gym: (state.gyms?.length ? state.gyms : [MAIN_GYM]).find((g) => g.id === (active ? active.gym ?? MAIN_GYM.id : state.currentGym ?? MAIN_GYM.id)) ?? MAIN_GYM,
     recent,
     backupOverdue: await backupOverdue(now),
     kneeWarning,

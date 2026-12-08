@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, ensureSeeded } from './db';
 import { exportBackup, importBackup } from './backup';
 import { EXERCISES, SLOT_ORDER, TEMPLATES, initialProgramState } from '../data/library';
-import type { Session } from '../types';
+import type { Exercise, Session } from '../types';
 
 const V1_IDS = new Set(['bench', 'inclineDbPress', 'latPulldown', 'seatedCableRow', 'dbLateralRaise', 'cablePushdown',
   'legPress', 'hipThrust', 'legExtension', 'seatedLegCurl', 'standingCalfRaise', 'chestSupportedRow', 'assistedPullup',
@@ -56,7 +56,7 @@ describe('v1 → v2 migration', () => {
     expect(st.sessionsInBlock).toBe(7);
     expect(st.setsByExercise).toEqual({ hipThrust: 3 });
     expect(st.volumeTargets.abs).toBeGreaterThan(0);
-    expect((await db.settings.get('main'))).toMatchObject({ schemaVersion: 2, lastBackupAt: 123 });
+    expect((await db.settings.get('main'))).toMatchObject({ schemaVersion: 3, lastBackupAt: 123 });
   });
 
   it('runs once: a second start changes nothing', async () => {
@@ -78,6 +78,44 @@ describe('v1 → v2 migration', () => {
     expect(await importBackup(JSON.stringify(p))).toEqual({ ok: true });
     expect((await db.templates.get('legsB'))!.ids).toEqual(TEMPLATES.legsB);
     expect(await db.sessions.count()).toBe(2);
-    expect((await db.settings.get('main'))!.schemaVersion).toBe(2);
+    expect((await db.settings.get('main'))!.schemaVersion).toBe(3);
+  });
+});
+
+describe('v2 → v3: own exercises that duplicate library ones are merged once', () => {
+  it('merges the four duplicates from the Dec 2026 backup and leaves real customs alone', async () => {
+    await ensureSeeded();
+    await db.settings.put({ id: 'main', lastBackupAt: null, schemaVersion: 2 });
+    const mk = (id: string, name: string, primary: Exercise['primary']) => ({
+      ...EXERCISES[0], id, name, primary, secondary: [], alternatives: [], avoid: false,
+    });
+    await db.exercises.bulkPut([
+      mk('custom-lat-pulldown', 'Lat Pulldown', ['midBack']),
+      mk('custom-hammer-curl', 'Hammer Curl', ['rearDelt']),
+      mk('custom-tricep-pushdown', 'Tricep Pushdown', ['triceps']),
+      mk('custom-preacher-barbell-curl', 'Preacher Barbell Curl', ['biceps']),
+      mk('custom-vertical-chest-press', 'Vertical Chest Press', ['chest']),
+      mk('custom-pec-deck', 'Pec deck', ['chest']),
+    ]);
+    await db.templates.put({ slot: 'pullA', ids: ['latPulldown', 'custom-preacher-barbell-curl'] });
+    const s = oldSession('pullA', 5_000);
+    s.entries[0].exerciseId = 'custom-hammer-curl';
+    await db.sessions.add(s);
+
+    await ensureSeeded();
+    const ids = (await db.exercises.toArray()).map((e) => e.id);
+    for (const gone of ['custom-lat-pulldown', 'custom-hammer-curl', 'custom-tricep-pushdown', 'custom-preacher-barbell-curl']) {
+      expect(ids).not.toContain(gone);
+    }
+    expect(ids).toContain('custom-vertical-chest-press');
+    expect(ids).toContain('custom-pec-deck'); // "Reverse pec deck" is a different move
+    expect((await db.templates.get('pullA'))!.ids).toEqual(['latPulldown', 'preacherCurlBarbell']);
+    expect((await db.sessions.toArray())[0].entries[0].exerciseId).toBe('hammerCurl');
+    expect((await db.settings.get('main'))!.schemaVersion).toBe(3);
+
+    // Once only: a "Lat Pulldown" added on purpose later stays.
+    await db.exercises.put(mk('custom-lat-pulldown', 'Lat Pulldown', ['lats']));
+    await ensureSeeded();
+    expect(await db.exercises.get('custom-lat-pulldown')).toBeDefined();
   });
 });

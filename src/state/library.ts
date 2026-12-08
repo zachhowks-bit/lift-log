@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import { mergeInto } from '../db/merge';
 import { SLOT_NAMES, SLOT_ORDER } from '../data/library';
 import type { Exercise, ExType, Muscle, SessionSlot, SlotId } from '../types';
 
@@ -116,40 +117,7 @@ const isCustom = (id: string) => id.startsWith('custom-');
  * is removed. Sets from the same workout are joined.
  */
 export async function mergeExercise(fromId: string, toId: string): Promise<void> {
-  if (!isCustom(fromId)) throw new Error('Only your own exercises can be merged.');
-  if (fromId === toId) throw new Error('Pick a different exercise.');
-  await db.transaction('rw', [db.exercises, db.templates, db.sessions, db.programState], async () => {
-    const [from, to] = await db.exercises.bulkGet([fromId, toId]);
-    if (!from || !to) throw new Error('Exercise not found.');
-    for (const s of await db.sessions.toArray()) {
-      const src = s.entries.find((e) => e.exerciseId === fromId);
-      if (!src) continue;
-      const dst = s.entries.find((e) => e.exerciseId === toId);
-      if (dst) {
-        dst.sets.push(...src.sets);
-        s.entries = s.entries.filter((e) => e !== src);
-      } else {
-        src.exerciseId = toId;
-        src.prescription = { ...src.prescription, exerciseId: toId };
-      }
-      await db.sessions.put(s);
-    }
-    for (const t of await db.templates.toArray()) {
-      if (!t.ids.includes(fromId)) continue;
-      const ids: string[] = [];
-      for (const id of t.ids.map((x) => (x === fromId ? toId : x))) if (!ids.includes(id)) ids.push(id);
-      await db.templates.put({ ...t, ids });
-    }
-    const all = await db.exercises.toArray();
-    await db.exercises.bulkPut(all.filter((e) => e.alternatives.includes(fromId))
-      .map((e) => ({ ...e, alternatives: e.alternatives.filter((a) => a !== fromId) })));
-    await db.exercises.delete(fromId);
-    const st = await db.programState.get('main');
-    if (st && st.setsByExercise[fromId] !== undefined) {
-      const { [fromId]: n, ...rest } = st.setsByExercise;
-      await db.programState.put({ ...st, setsByExercise: { ...rest, [toId]: rest[toId] ?? n } });
-    }
-  });
+  await mergeInto(db, fromId, toId);
 }
 
 /** Change which muscle one of your own exercises works; it moves to that muscle's swap lists. */

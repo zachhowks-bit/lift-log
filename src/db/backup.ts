@@ -2,7 +2,7 @@ import { db } from './db';
 import { SCHEMA_VERSION } from '../types';
 import type { Settings } from '../types';
 import { IMPORTED_SLOTS, LEGACY_SLOTS, SLOT_ORDER } from '../data/library';
-import { migrateToV2 } from './migrate';
+import { migrateToV2, migrateToV3 } from './migrate';
 
 const NOT_VALID = 'This file is not a valid backup.';
 const TOO_NEW = 'This backup is from a newer version of Lift Log. Update the app first.';
@@ -17,7 +17,7 @@ const rows = (v: unknown, ok: (r: Obj) => boolean) =>
 function validate(b: unknown): string | null {
   if (!isObj(b)) return NOT_VALID;
   if (typeof b.schemaVersion === 'number' && b.schemaVersion > SCHEMA_VERSION) return TOO_NEW;
-  if (b.schemaVersion !== 1 && b.schemaVersion !== SCHEMA_VERSION) return NOT_VALID;
+  if (![1, 2, SCHEMA_VERSION].includes(b.schemaVersion as number)) return NOT_VALID;
   const good =
     rows(b.exercises, (r) => typeof r.id === 'string' && typeof r.name === 'string') &&
     rows(b.templates, (r) => isSlot(r.slot) && Array.isArray(r.ids) && r.ids.every((i) => typeof i === 'string')) &&
@@ -80,6 +80,7 @@ export async function importBackup(json: string): Promise<{ ok: true } | { ok: f
       await db.programState.put(b.programState as never);
       await db.settings.put({ ...(b.settings as Obj), id: 'main', schemaVersion: b.schemaVersion } as unknown as Settings);
       await migrateToV2(db);
+      await migrateToV3(db);
     });
     return { ok: true };
   } catch {

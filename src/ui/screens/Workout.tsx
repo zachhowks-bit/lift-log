@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { addCustomExercise, getExercises, slotName } from '../../state/library';
 import { skipOpenWorkout } from '../../state/skip';
+import { listGyms } from '../../state/gyms';
 import { deleteSet, discardWorkout, editSet, finishSession, getActiveSession, logSet, skipRest, swapExercise } from '../../state/session';
 import { isWorking } from '../../engine/rules';
 import { defaultKneePain, swapOptions } from '../../state/workout';
@@ -32,6 +33,7 @@ function pickExpanded(s: Session): string | null {
 export default function Workout({ onExit, onFinished, onError }: Props) {
   const [session, setSession] = useState<Session | null>(null);
   const [lib, setLib] = useState<Record<string, Exercise>>({});
+  const [gymName, setGymName] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [knee, setKnee] = useState(0);
   const [swapFor, setSwapFor] = useState<string | null>(null);
@@ -46,7 +48,8 @@ export default function Workout({ onExit, onFinished, onError }: Props) {
       const s = await getActiveSession();
       if (!alive) return;
       if (!s) { onExit(); return; }
-      const [l, k] = await Promise.all([getExercises(), defaultKneePain(s)]);
+      const [l, k, gyms] = await Promise.all([getExercises(), defaultKneePain(s), listGyms()]);
+      setGymName(s.gym ? gyms.find((g) => g.id === s.gym)?.name ?? null : null);
       if (!alive) return;
       setLib(l);
       setKnee(k);
@@ -192,7 +195,7 @@ export default function Workout({ onExit, onFinished, onError }: Props) {
       <header className="workout-head">
         <button type="button" className="btn-link" onClick={onExit}>‹ Home</button>
         <h1 className="workout-title">{slotName(session.slot)}</h1>
-        <p className="workout-sub">Block {session.blockNumber} · Round {session.weekInBlock}</p>
+        <p className="workout-sub">Block {session.blockNumber} · Round {session.weekInBlock}{gymName ? ` · ${gymName}` : ''}</p>
       </header>
       {session.entries.map((entry) => (
         <ExerciseCard key={entry.exerciseId} entry={entry} exercise={lib[entry.exerciseId]}

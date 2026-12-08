@@ -30,15 +30,28 @@ export interface Session { id?: number; slot: SessionSlot; startedAt: number; fi
   /** Rest was skipped after the last logged set; the next set of that same exercise is marked restSkipped. */
   restSkippedPending?: boolean;
   /** Doing a workout that was skipped earlier: finishing it doesn't move the rotation. */
-  makeUp?: boolean; }
+  makeUp?: boolean;
+  /** Where it was done (Gym.id). Missing = the usual gym ('main'). */
+  gym?: string; }
 export interface ProgramState { id: 'main'; nextSlotIndex: number; blockNumber: number; sessionsInBlock: number;
   volumeTargets: Record<Muscle, number>; setsByExercise: Record<string, number>; legRampFrozen: boolean;
   /** The last workout skipped and not yet made up; Home offers to do it. */
-  skipped?: { slot: SlotId; at: number } | null; }
+  skipped?: { slot: SlotId; at: number } | null;
+  /** Gyms you train at; missing = just the usual gym. */
+  gyms?: Gym[];
+  /** Gym.id you're at now; missing = 'main'. */
+  currentGym?: string; }
+export interface Gym { id: string; name: string }
+export const MAIN_GYM: Gym = { id: 'main', name: 'Usual gym' };
+/** Machines and cable stacks differ between gyms; dumbbells, barbells and bodyweight don't. */
+export const isGymSpecific = (ex: Pick<Exercise, 'equipment'>) => ex.equipment === 'machine' || ex.equipment === 'cable';
 export interface CheckInAnswers { recovery: 'rarely' | 'sometimes' | 'often'; knee: 'better' | 'same' | 'worse';
   swapIds: string[]; motivation: 'high' | 'ok' | 'low'; }
 export interface CheckIn extends CheckInAnswers { id?: number; blockNumber: number; at: number;
   pctProgressed: number; changes: string[]; }
 export interface Settings { id: 'main'; lastBackupAt: number | null; schemaVersion: number; }
-/** v2: Push/Pull/Legs rotation, abs muscle, set kinds. v1 backups are migrated on import. */
-export const SCHEMA_VERSION = 2;
+/**
+ * v2: Push/Pull/Legs rotation, abs muscle, set kinds. v3: own exercises that duplicate library ones
+ * are merged once; gyms. Older backups are migrated on import.
+ */
+export const SCHEMA_VERSION = 3;

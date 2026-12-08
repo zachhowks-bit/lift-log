@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getHomeInfo, type HomeInfo } from '../../state/home';
 import { startNextSession } from '../../state/session';
 import { dismissSkipped, skipNextWorkout, startSkippedWorkout } from '../../state/skip';
+import GymSheet from '../components/GymSheet';
 import WorkoutRow from '../components/WorkoutRow';
 
 interface Props {
@@ -20,6 +21,7 @@ export default function Home({ onOpenWorkout, onOpenCheckIn, onOpenDetail, onOpe
   const [busy, setBusy] = useState(false);
 
   const [tick, setTick] = useState(0);
+  const [gymOpen, setGymOpen] = useState(false);
   useEffect(() => {
     let alive = true;
     getHomeInfo(Date.now()).then((i) => { if (alive) setInfo(i); }, (e) => onError(msg(e)));
@@ -67,6 +69,10 @@ export default function Home({ onOpenWorkout, onOpenCheckIn, onOpenDetail, onOpe
       <section className="hero">
         <h2 className="hero-slot">{resuming ? (info.makeUp ? 'Making up' : 'In progress') : 'Next'}: {info.slotName}</h2>
         <p className="hero-block">Block {info.blockNumber} · Round {info.week} · {info.targetRir}</p>
+        <button type="button" className="gym-chip" disabled={resuming} onClick={() => setGymOpen(true)}
+          aria-label={`Gym: ${info.gym.name}${resuming ? '' : '. Change gym'}`}>
+          <span>At {info.gym.name}</span>{!resuming && <span className="gym-change">Change</span>}
+        </button>
         {checkInFirst ? (
           <>
             <p className="hint">Block finished. Do the check-in to set up your next block.</p>
@@ -112,6 +118,10 @@ export default function Home({ onOpenWorkout, onOpenCheckIn, onOpenDetail, onOpe
           </>
         )}
       </section>
+      {gymOpen && (
+        <GymSheet gyms={info.gyms} current={info.gym.id} onClose={() => setGymOpen(false)}
+          onDone={() => { setGymOpen(false); setTick((t) => t + 1); }} />
+      )}
     </main>
   );
 }

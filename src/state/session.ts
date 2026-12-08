@@ -9,6 +9,7 @@ import { applyCheckIn } from '../engine/checkin';
 import type {
   CheckIn, CheckInAnswers, Exercise, ExerciseEntry, ProgramState, Session, SetKind, SetLog, SlotId,
 } from '../types';
+import { isGymSpecific, MAIN_GYM } from '../types';
 
 const DAY_MS = 86_400_000;
 const isActiveSlot = (s: string): s is SlotId => (SLOT_ORDER as string[]).includes(s);
@@ -35,9 +36,17 @@ async function finishedSessionsNewestFirst(): Promise<Session[]> {
 function buildEntry(ex: Exercise, finished: Session[], state: ProgramState, week: number, now: number): ExerciseEntry {
   const history: ExerciseEntry[] = [];
   const known = new Set<number>();
+  // Machines and cables only learn from this gym; free weights from everywhere.
+  const gym = state.currentGym ?? MAIN_GYM.id;
+  const here = (s: Session) => !isGymSpecific(ex) || (s.gym ?? MAIN_GYM.id) === gym;
+  let elsewhere: { s: Session; e: ExerciseEntry } | null = null;
   for (const s of finished) {
     const e = s.entries.find((x) => x.exerciseId === ex.id);
     if (!e) continue;
+    if (!here(s)) {
+      if (!elsewhere && e.sets.some(isWorking)) elsewhere = { s, e };
+      continue;
+    }
     history.push(e);
     for (const x of e.sets) if (isWorking(x)) known.add(x.weight);
   }
@@ -48,6 +57,14 @@ function buildEntry(ex: Exercise, finished: Session[], state: ProgramState, week
   const prescription = nextPrescription(ex, history, {
     week, daysSinceLast, sets: state.setsByExercise[ex.id] ?? defaultsFor(ex).sets, knownWeights: [...known],
   });
+  if (prescription.needsCalibration && elsewhere) {
+    const gyms = state.gyms?.length ? state.gyms : [MAIN_GYM];
+    const nameOf = (id: string) => gyms.find((g) => g.id === id)?.name ?? MAIN_GYM.name;
+    const work = elsewhere.e.sets.filter(isWorking);
+    const top = Math.max(...work.map((x) => x.weight));
+    const reps = work.filter((x) => x.weight === top).map((x) => x.fullReps).join('/');
+    prescription.why = `New machine at ${nameOf(gym)}: pick a weight. At ${nameOf(elsewhere.s.gym ?? MAIN_GYM.id)}: ${top} kg × ${reps}.`;
+  }
   return { exerciseId: ex.id, prescription, doneOutOfOrder: false, isDeload: isDeloadWeek(week), sets: [] };
 }
 
@@ -84,6 +101,7 @@ export async function startSession(now: number, makeUp: boolean): Promise<Sessio
       entries, restEndsAt: null, lastLoggedExerciseId: null,
     };
     if (makeUp) session.makeUp = true;
+    if (state.currentGym && state.currentGym !== MAIN_GYM.id) session.gym = state.currentGym;
     session.id = await db.sessions.add(session);
     return session;
   });

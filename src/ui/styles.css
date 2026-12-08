@@ -544,3 +544,8 @@ h1, h2, h3, p { margin: 0; }
 
 .coach { background: #2a2400; color: #ffe27a; border-radius: 8px; padding: 8px 10px; font-size: 15px; font-weight: 600; }
 .rest-why { color: var(--muted); font-size: 16px; text-align: center; max-width: 320px; }
+
+.gym-chip { align-self: flex-start; display: inline-flex; gap: 10px; align-items: center; background: var(--surface-2); border: 0; border-radius: 999px; padding: 8px 14px; min-height: 40px; font-weight: 700; font-size: 15px; color: var(--text); }
+.gym-chip:disabled { opacity: 0.8; }
+.gym-change { color: var(--accent); }
+.sheet-on { outline: 2px solid var(--accent); }

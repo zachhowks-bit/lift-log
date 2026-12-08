@@ -1,6 +1,7 @@
 import { db } from '../db/db';
 import { SLOT_NAMES, SLOT_ORDER, SLOT_SHORT } from '../data/library';
 import { isWorking } from '../engine/rules';
+import { isGymSpecific, MAIN_GYM } from '../types';
 import type { Exercise, Session, SessionSlot, SetLog, SlotId } from '../types';
 
 const DAY_MS = 86_400_000;
@@ -35,6 +36,8 @@ export interface WorkoutSummary {
   sets: number;
   volumeKg: number;
   prs: PR[];
+  /** Gym name when not the usual gym, else null. */
+  gymName: string | null;
 }
 
 async function finishedAsc(): Promise<Session[]> {
@@ -53,6 +56,10 @@ const setText = (s: SetLog) => `${s.weight} kg × ${s.fullReps}`;
  * Walks finished workouts oldest → newest and records personal records. An exercise's first
  * ever workout sets the baseline and is not counted as a PR.
  */
+/** Machines and cables are only compared within one gym: another gym's stack isn't a record. */
+const recordKey = (exerciseId: string, s: Session, lib: Record<string, Exercise>) =>
+  (lib[exerciseId] && isGymSpecific(lib[exerciseId]) ? `${exerciseId}@${s.gym ?? MAIN_GYM.id}` : exerciseId);
+
 export function computePRs(sessionsAsc: Session[], lib: Record<string, Exercise>): Map<number, PR[]> {
   const bestW = new Map<string, number>();
   const bestE = new Map<string, number>();
@@ -64,8 +71,9 @@ export function computePRs(sessionsAsc: Session[], lib: Record<string, Exercise>
       if (work.length === 0) continue;
       const top = work.reduce((a, b) => (b.x.weight > a.x.weight ? b : a));
       const best = work.reduce((a, b) => (e1rmOf(b.x) > e1rmOf(a.x) ? b : a));
-      const pw = bestW.get(e.exerciseId);
-      const pe = bestE.get(e.exerciseId);
+      const key = recordKey(e.exerciseId, s, lib);
+      const pw = bestW.get(key);
+      const pe = bestE.get(key);
       const name = lib[e.exerciseId]?.name ?? e.exerciseId;
       const base = { sessionId: s.id!, date: s.startedAt, exerciseId: e.exerciseId, name };
       if (pw !== undefined && top.x.weight > pw + 1e-9) {
@@ -73,15 +81,20 @@ export function computePRs(sessionsAsc: Session[], lib: Record<string, Exercise>
       } else if (pe !== undefined && e1rmOf(best.x) > pe + 0.05) {
         list.push({ ...base, kind: 'e1rm', value: r1(e1rmOf(best.x)), previous: r1(pe), setIndex: best.i, setText: setText(best.x) });
       }
-      bestW.set(e.exerciseId, Math.max(pw ?? 0, top.x.weight));
-      bestE.set(e.exerciseId, Math.max(pe ?? 0, e1rmOf(best.x)));
+      bestW.set(key, Math.max(pw ?? 0, top.x.weight));
+      bestE.set(key, Math.max(pe ?? 0, e1rmOf(best.x)));
     }
     if (s.id !== undefined) out.set(s.id, list);
   }
   return out;
 }
 
-function summarize(s: Session, prs: PR[]): WorkoutSummary {
+async function gymNames(): Promise<Record<string, string>> {
+  const st = await db.programState.get('main');
+  return Object.fromEntries((st?.gyms ?? []).map((g) => [g.id, g.name]));
+}
+
+function summarize(s: Session, prs: PR[], gyms: Record<string, string> = {}): WorkoutSummary {
   let sets = 0;
   let volume = 0;
   let exercises = 0;
@@ -98,6 +111,7 @@ function summarize(s: Session, prs: PR[]): WorkoutSummary {
     id: s.id!, slot: s.slot, slotName: SLOT_NAMES[s.slot] ?? s.slot, slotShort: SLOT_SHORT[s.slot] ?? s.slot,
     date: s.startedAt, durationMin: dur !== null && dur > 0 && dur < 600 ? dur : null,
     exercises, sets, volumeKg: Math.round(volume), prs,
+    gymName: s.gym && s.gym !== MAIN_GYM.id ? gyms[s.gym] ?? 'Another gym' : null,
   };
 }
 
@@ -105,7 +119,8 @@ function summarize(s: Session, prs: PR[]): WorkoutSummary {
 export async function listWorkouts(limit?: number): Promise<WorkoutSummary[]> {
   const asc = await finishedAsc();
   const prs = computePRs(asc, await nameMap());
-  const out = asc.reverse().map((s) => summarize(s, prs.get(s.id!) ?? []));
+  const gyms = await gymNames();
+  const out = asc.reverse().map((s) => summarize(s, prs.get(s.id!) ?? [], gyms));
   return limit === undefined ? out : out.slice(0, limit);
 }
 
@@ -123,7 +138,7 @@ export async function workoutDetail(id: number): Promise<WorkoutDetail | null> {
   const prs = computePRs(await finishedAsc(), lib);
   const names: Record<string, string> = {};
   for (const e of session.entries) names[e.exerciseId] = lib[e.exerciseId]?.name ?? e.exerciseId;
-  return { session, summary: summarize(session, prs.get(id) ?? []), names, lib };
+  return { session, summary: summarize(session, prs.get(id) ?? [], await gymNames()), names, lib };
 }
 
 // ---- Progress stats
@@ -153,7 +168,8 @@ export async function highlights(now: number): Promise<Highlights> {
   const asc = await finishedAsc();
   const lib = await nameMap();
   const prMap = computePRs(asc, lib);
-  const sums = asc.map((s) => summarize(s, prMap.get(s.id!) ?? []));
+  const gyms = await gymNames();
+  const sums = asc.map((s) => summarize(s, prMap.get(s.id!) ?? [], gyms));
 
   const thisWk = weekStart(now);
   const lastWk = weekStart(thisWk - DAY_MS);
@@ -192,15 +208,18 @@ export async function highlights(now: number): Promise<Highlights> {
       const work = e.sets.filter(isWorking);
       if (work.length === 0) continue;
       const best = Math.max(...work.map(e1rmOf));
-      series.set(e.exerciseId, [...(series.get(e.exerciseId) ?? []), r1(best)]);
+      const key = recordKey(e.exerciseId, s, lib);
+      series.set(key, [...(series.get(key) ?? []), r1(best)]);
     }
   }
   const gains = [...series.entries()]
     .filter(([, v]) => v.length >= 2)
-    .map(([id, v]) => {
+    .map(([key, v]) => {
+      const [id, gym] = key.split('@');
       const from = v[0];
       const to = Math.max(...v.slice(1));
-      return { exerciseId: id, name: lib[id]?.name ?? id, from, to, pct: Math.round(((to - from) / from) * 100), series: v };
+      const where = gym && gym !== MAIN_GYM.id ? ` (${gyms[gym] ?? 'another gym'})` : '';
+      return { exerciseId: id, name: (lib[id]?.name ?? id) + where, from, to, pct: Math.round(((to - from) / from) * 100), series: v };
     })
     .filter((g) => g.pct > 0)
     .sort((a, b) => b.pct - a.pct)
