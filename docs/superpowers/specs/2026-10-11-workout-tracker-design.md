@@ -250,3 +250,11 @@ The app is not medical advice. Knee rules are conservative guards, and a physio'
 - **Reps falling off:** if set 3 at the same weight has 40%+ fewer reps than set 1 (Hevy history: 9 of 29 exercises), the next note adds "rest the full timer and stop 1–2 reps short on set 1".
 - **Warm-up hint:** before anything is logged in a workout, a compound's card suggests ~50% × 8 then ~75% × 4 (warm-ups were skipped in 5 of 11 Hevy workouts, incl. a cold 100 kg first set).
 - **Library:** adds Preacher curl (barbell); new library exercises are added to existing phones on start.
+
+## 13. v2.2 (2026-12-09, from 13 logged workouts, 19 Oct – 8 Dec)
+
+- **Skip a workout:** Home has "Skip <workout> for now"; an open workout with nothing logged shows "Skip this workout" instead of Finish (an empty workout can no longer be saved). The rotation moves on and the skipped workout is kept (`ProgramState.skipped`, most recent only). Home then offers "Do it now" (a make-up session, `Session.makeUp`, which doesn't move the rotation) or "Forget it". The offer also clears when the rotation reaches that workout again. A skip is not a workout and doesn't count toward the block.
+- **Old empty workouts become skips** on start: finished workouts with no sets are removed, their block count is taken back, and the latest one not done since is offered on Home.
+- **Progression uses the newest session always.** A session with a skipped rest or done out of order still counts (so weights can go up); it only can't cause a cut, and it doesn't count toward "missed twice". Before, such sessions were ignored and the next prescription came from older data (5 of 29 prescriptions).
+- **Exercises skipped twice running** in the same workout: the post-workout summary offers "Remove from <workout>" or "Keep it".
+- **Your own exercises:** "Other" suggests existing exercises as you type (word-start match, any order, plural-insensitive) and asks for the main muscle. Settings → Exercise library → "Fix this exercise" (own exercises only): merge into another exercise (sets move over, joined when both were done in one workout; plan and swap lists updated) or change the main muscle.

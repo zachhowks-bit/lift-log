@@ -81,15 +81,22 @@ describe('nextPrescription', () => {
     expect(p.weight).toBe(60);
     expect(p.targetReps).toEqual([10, 10, 10]);
   });
-  it('step 2: only invalid entries holds newest top weight', () => {
+  it('a session with a skipped rest still counts: hitting the top raises the weight', () => {
     const p = nextPrescription(bench, [entry(60, [10, 10, 10], [1, 1, 1], { skip: true })], ctx());
-    expect(p.weight).toBe(60);
-    expect(p.why).toBe("Same weight: last session didn't count (rest skipped / out of order)");
-    expect(p.targetReps).toEqual([6, 6, 6]);
-  });
-  it('invalid newest + older valid builds from older', () => {
-    const p = nextPrescription(bench, [entry(70, [10, 10, 10], [1, 1, 1], { skip: true }), entry(60, [10, 10, 10], [1, 1, 1])], ctx());
     expect(p.weight).toBe(62.5);
+  });
+  it('builds from the newest session even when an older one is cleaner', () => {
+    const p = nextPrescription(bench, [entry(70, [10, 10, 10], [1, 1, 1], { skip: true }), entry(60, [10, 10, 10], [1, 1, 1])], ctx());
+    expect(p.weight).toBe(72.5);
+  });
+  it('a miss in a session with a skipped rest never cuts the weight', () => {
+    const miss = entry(60, [5, 5, 5], [0, 0, 0]);
+    const skipped = entry(60, [5, 5, 5], [0, 0, 0], { skip: true });
+    const p = nextPrescription(bench, [skipped, miss], ctx());
+    expect(p.weight).toBe(60);
+    expect(p.why).toBe('Same weight: missed 6 last time, but rest was cut short, so no cut');
+    // and a skipped-rest miss does not count toward the "missed twice" cut next time either
+    expect(nextPrescription(bench, [miss, skipped], ctx()).weight).toBe(60);
   });
   it('uses max set weight as top weight', () => {
     const e = entry(60, [10, 10, 10], [1, 1, 1]);

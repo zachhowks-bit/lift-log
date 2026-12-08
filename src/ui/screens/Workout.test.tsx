@@ -25,6 +25,14 @@ const card = (name: string) => screen.getByRole('region', { name });
 const rir = (scope: HTMLElement, name: string) =>
   within(within(scope).getByRole('radiogroup', { name: 'Reps left' })).getByRole('radio', { name });
 
+async function logOne() {
+  const c = await screen.findByRole('region', { name: 'Machine chest press' });
+  fireEvent.change(within(c).getByLabelText('Weight (kg)'), { target: { value: '50' } });
+  fireEvent.click(rir(c, '1'));
+  fireEvent.click(within(c).getByRole('button', { name: 'Log set 1' }));
+  await vi.waitFor(async () => expect((await getActiveSession())!.entries[0].sets).toHaveLength(1));
+}
+
 describe('Workout', () => {
   it('reopening mid-rest restores the session and the remaining rest time', async () => {
     const s = await startNextSession(T0);
@@ -72,6 +80,7 @@ describe('Workout', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
+    await logOne();
     fireEvent.click(await screen.findByRole('button', { name: 'Finish workout' }));
     expect(confirm).toHaveBeenCalledWith('Some exercises have no sets. Finish anyway?');
     expect(screen.getByRole('button', { name: 'Finish workout' })).toBeTruthy();
@@ -117,7 +126,10 @@ describe('Workout', () => {
     fireEvent.click(await within(sheet).findByRole('button', { name: 'Other (type your own)' }));
     fireEvent.click(within(sheet).getByLabelText('Use the new one in future workouts too')); // just this workout
     fireEvent.change(within(sheet).getByLabelText('Exercise name'), { target: { value: 'Pec deck' } });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Add and swap' }));
+    // The app already has a pec deck move: it's offered first, but this one is different.
+    expect(within(within(sheet).getByRole('group', { name: 'Already in the app' })).getByRole('button', { name: 'Reverse pec deck' })).toBeTruthy();
+    expect((within(sheet).getByLabelText('Main muscle') as HTMLSelectElement).value).toBe('chest');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add as new instead' }));
     expect(await screen.findByRole('region', { name: 'Pec deck' })).toBeTruthy();
     const ex = (await db.exercises.toArray()).find((e) => e.name === 'Pec deck')!;
     expect(ex.primary).toEqual(['chest']);
@@ -154,9 +166,52 @@ describe('Workout', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
+    await logOne();
     fireEvent.click(await screen.findByRole('button', { name: 'Discard workout' }));
     expect(await screen.findByRole('button', { name: 'Start' })).toBeTruthy();
     expect(screen.getByText('Next: Push A — Chest focus')).toBeTruthy();
     expect(await db.sessions.count()).toBe(0);
+  });
+
+  it('skips an empty workout, then offers it again on Home and makes it up', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
+    await screen.findByRole('region', { name: 'Machine chest press' });
+    expect(screen.queryByRole('button', { name: 'Finish workout' })).toBeNull(); // nothing to finish yet
+    fireEvent.click(screen.getByRole('button', { name: 'Skip this workout' }));
+    expect(await screen.findByText('Next: Pull A — Lats focus')).toBeTruthy();
+    const box = screen.getByRole('region', { name: 'You skipped Push A — Chest focus' });
+    fireEvent.click(within(box).getByRole('button', { name: 'Do it now' }));
+    await screen.findByRole('region', { name: 'Machine chest press' });
+    await logOne();
+    fireEvent.click(screen.getByRole('button', { name: 'Finish workout' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(await screen.findByText('Next: Pull A — Lats focus')).toBeTruthy(); // rotation didn't move
+    expect(screen.queryByRole('region', { name: /You skipped/ })).toBeNull();
+  });
+
+  it('skips from Home without opening the workout, and Forget it clears the offer', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip Push A for now' }));
+    expect(await screen.findByText('Next: Pull A — Lats focus')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forget it' }));
+    await vi.waitFor(() => expect(screen.queryByRole('region', { name: /You skipped/ })).toBeNull());
+    expect(screen.getByText('Next: Pull A — Lats focus')).toBeTruthy();
+  });
+
+  it('typing a name the app knows offers that exercise instead of making a duplicate', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
+    await screen.findByRole('region', { name: 'Machine chest press' });
+    fireEvent.click(screen.getByRole('button', { name: 'Swap exercise' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Swap exercise' });
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Other (type your own)' }));
+    fireEvent.change(within(sheet).getByLabelText('Exercise name'), { target: { value: 'vertical chest' } });
+    expect(within(sheet).queryByRole('group', { name: 'Already in the app' })).toBeNull();
+    fireEvent.change(within(sheet).getByLabelText('Exercise name'), { target: { value: 'barbell bench' } });
+    fireEvent.click(within(within(sheet).getByRole('group', { name: 'Already in the app' })).getByRole('button', { name: 'Barbell bench press' }));
+    expect(await screen.findByRole('region', { name: 'Barbell bench press' })).toBeTruthy();
+    expect((await db.exercises.toArray()).some((e) => e.id.startsWith('custom-'))).toBe(false);
   });
 });

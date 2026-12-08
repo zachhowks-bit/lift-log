@@ -58,3 +58,36 @@ export async function migrateToV2(db: LiftLogDB): Promise<boolean> {
   await db.settings.put({ lastBackupAt: null, ...settings, id: 'main', schemaVersion: SCHEMA_VERSION });
   return true;
 }
+
+/**
+ * Before skipping existed, the only way past a workout was to open it and finish it with nothing
+ * logged. Each such empty finished workout becomes a skip: it is removed (it never counted as
+ * training), the block count it added is taken back, and the latest one whose workout hasn't been
+ * done since is offered again on Home. The rotation is not touched. Safe to run on every start.
+ */
+export async function emptyWorkoutsToSkips(db: LiftLogDB): Promise<number> {
+  const all = (await db.sessions.toArray()).sort((a, b) => a.startedAt - b.startedAt);
+  const active = new Set<string>(SLOT_ORDER);
+  const empty = all.filter((s) => s.finishedAt !== null && active.has(s.slot) && s.entries.every((e) => e.sets.length === 0));
+  if (empty.length === 0) return 0;
+  const state = await db.programState.get('main');
+  if (!state) return 0;
+  let sessionsInBlock = state.sessionsInBlock;
+  for (const s of empty) {
+    await db.sessions.delete(s.id!);
+    if (s.blockNumber === state.blockNumber && sessionsInBlock > 0) sessionsInBlock--;
+  }
+  let skipped = state.skipped ?? null;
+  if (!skipped) {
+    const gone = new Set(empty.map((s) => s.id));
+    const kept = all.filter((s) => !gone.has(s.id) && s.finishedAt !== null);
+    for (const s of [...empty].reverse()) {
+      if (!kept.some((k) => k.slot === s.slot && k.startedAt > s.startedAt)) {
+        skipped = { slot: s.slot as (typeof SLOT_ORDER)[number], at: s.startedAt };
+        break;
+      }
+    }
+  }
+  await db.programState.put({ ...state, sessionsInBlock, skipped });
+  return empty.length;
+}

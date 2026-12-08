@@ -28,9 +28,13 @@ export interface Session { id?: number; slot: SessionSlot; startedAt: number; fi
   blockNumber: number; weekInBlock: number; entries: ExerciseEntry[]; restEndsAt: number | null;
   lastLoggedExerciseId?: string | null;
   /** Rest was skipped after the last logged set; the next set of that same exercise is marked restSkipped. */
-  restSkippedPending?: boolean; }
+  restSkippedPending?: boolean;
+  /** Doing a workout that was skipped earlier: finishing it doesn't move the rotation. */
+  makeUp?: boolean; }
 export interface ProgramState { id: 'main'; nextSlotIndex: number; blockNumber: number; sessionsInBlock: number;
-  volumeTargets: Record<Muscle, number>; setsByExercise: Record<string, number>; legRampFrozen: boolean; }
+  volumeTargets: Record<Muscle, number>; setsByExercise: Record<string, number>; legRampFrozen: boolean;
+  /** The last workout skipped and not yet made up; Home offers to do it. */
+  skipped?: { slot: SlotId; at: number } | null; }
 export interface CheckInAnswers { recovery: 'rarely' | 'sometimes' | 'often'; knee: 'better' | 'same' | 'worse';
   swapIds: string[]; motivation: 'high' | 'ok' | 'low'; }
 export interface CheckIn extends CheckInAnswers { id?: number; blockNumber: number; at: number;

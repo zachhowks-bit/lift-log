@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { addCustomExercise, setAvoid, setIncrement, validateIncrement } from '../../state/library';
+import {
+  addCustomExercise, mergeExercise, searchExercises, setAvoid, setIncrement, setPrimaryMuscle, validateIncrement,
+} from '../../state/library';
 import { cap, EQUIPMENT, errMsg, MUSCLE_LABELS, TYPE_LABELS } from '../labels';
 import type { Exercise, ExType, Muscle } from '../../types';
 
@@ -112,6 +114,47 @@ function AddExerciseForm({ reload, onError }: Omit<Props, 'lib'>) {
   );
 }
 
+/** For your own exercises: fix the muscle, or merge into an exercise the app already has. */
+function FixCustom({ ex, lib, reload, onError }: { ex: Exercise } & Props) {
+  const likely = searchExercises(ex.name, lib, [ex.id]);
+  const rest = Object.values(lib).filter((e) => e.id !== ex.id && !likely.includes(e)).sort((a, b) => a.name.localeCompare(b.name));
+  const [target, setTarget] = useState(likely[0]?.id ?? '');
+  const run = async (fn: () => Promise<void>) => {
+    try {
+      await fn();
+      await reload();
+    } catch (e) {
+      onError(errMsg(e));
+    }
+  };
+  const merge = () => {
+    const to = lib[target];
+    if (!to || !window.confirm(`Merge "${ex.name}" into "${to.name}"? Its logged sets move over and "${ex.name}" is removed.`)) return;
+    void run(() => mergeExercise(ex.id, to.id));
+  };
+  return (
+    <details className="fix">
+      <summary>Fix this exercise</summary>
+      {likely.length > 0 && <p className="hint">Looks like one the app already has. Merge it so the history is in one place.</p>}
+      <label className="field">
+        <span className="field-label">Same as</span>
+        <select className="select" value={target} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">Choose…</option>
+          {likely.length > 0 && <optgroup label="Likely">{likely.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</optgroup>}
+          <optgroup label="All exercises">{rest.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</optgroup>
+        </select>
+      </label>
+      <button type="button" className="btn btn-ghost" disabled={!target} onClick={merge}>Merge</button>
+      <label className="field">
+        <span className="field-label">Main muscle</span>
+        <select className="select" value={ex.primary[0]} onChange={(e) => void run(() => setPrimaryMuscle(ex.id, e.target.value as Muscle))}>
+          {(Object.keys(MUSCLE_LABELS) as Muscle[]).map((m) => <option key={m} value={m}>{MUSCLE_LABELS[m]}</option>)}
+        </select>
+      </label>
+    </details>
+  );
+}
+
 /** Exercise library: avoid toggle and increment per exercise, plus custom exercises (spec §6.6). */
 export default function LibraryEditor({ lib, reload, onError }: Props) {
   const list = Object.values(lib).sort((a, b) => a.name.localeCompare(b.name));
@@ -134,7 +177,9 @@ export default function LibraryEditor({ lib, reload, onError }: Props) {
           <li key={ex.id} className={ex.avoid ? 'lib-row lib-avoid' : 'lib-row'}>
             <div className="lib-name">
               <span>{ex.name}</span>
-              <span className="lib-meta">{TYPE_LABELS[ex.type]} · {cap(ex.equipment)}</span>
+              <span className="lib-meta">
+                {ex.id.startsWith('custom-') ? 'Yours · ' : ''}{MUSCLE_LABELS[ex.primary[0]]} · {TYPE_LABELS[ex.type]} · {cap(ex.equipment)}
+              </span>
             </div>
             <div className="lib-controls">
               <button type="button" role="switch" aria-checked={ex.avoid} aria-label={`Avoid ${ex.name}`}
@@ -143,6 +188,7 @@ export default function LibraryEditor({ lib, reload, onError }: Props) {
               </button>
               <IncrementInput key={ex.increment} ex={ex} reload={reload} onError={onError} />
             </div>
+            {ex.id.startsWith('custom-') && <FixCustom ex={ex} lib={lib} reload={reload} onError={onError} />}
           </li>
         ))}
       </ul>

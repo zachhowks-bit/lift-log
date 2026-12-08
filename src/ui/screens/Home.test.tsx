@@ -45,6 +45,6 @@ describe('Home', () => {
     await db.programState.put({ ...st, sessionsInBlock: 30 });
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
-    expect(await screen.findByRole('button', { name: 'Finish workout' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Skip this workout' })).toBeTruthy();
   });
 });

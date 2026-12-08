@@ -75,8 +75,11 @@ export function nextPrescription(ex: Exercise, history: ExerciseEntry[], ctx: Pr
     };
   }
 
+  // Always build from the newest session. One that had a skipped rest or was done out of order
+  // still counts; it just can't cut the weight (spec §5: invalid results never trigger a drop).
   const valid = entries.filter(isValidExposure);
-  const last = valid[0] ?? entries[0];
+  const last = entries[0];
+  const lastValid = isValidExposure(last);
   const lastTop = topWeight(last);
   let weight = lastTop;
   let scale = 1;
@@ -85,9 +88,7 @@ export function nextPrescription(ex: Exercise, history: ExerciseEntry[], ctx: Pr
   let suggestSwap = false;
   let increased = false;
 
-  if (valid.length === 0) {
-    why = "Same weight: last session didn't count (rest skipped / out of order)";
-  } else if (last.sets.length >= last.prescription.sets
+  if (last.sets.length >= last.prescription.sets
     && last.sets.every((s) => s.fullReps >= repMax && effectiveRir(s) >= 1)) {
     if (lastTop === 0) {
       // Bodyweight: no plates to add, so reps stay at the top and the note says how to make it harder.
@@ -99,7 +100,11 @@ export function nextPrescription(ex: Exercise, history: ExerciseEntry[], ctx: Pr
       why = `+${fmt(tenth(weight - lastTop))} kg: hit ${last.sets.map((s) => s.fullReps).join('/')} last time`;
     }
   } else if (missedBottom(last, repMin)) {
-    if (missedBottom(valid[1], repMin)) {
+    const prev = entries[1];
+    if (!lastValid) {
+      const reason = last.sets.some((x) => x.restSkipped) ? 'rest was cut short' : 'it was done out of order';
+      why = `Same weight: missed ${repMin} last time, but ${reason}, so no cut`;
+    } else if (prev && isValidExposure(prev) && missedBottom(prev, repMin)) {
       scale = 0.925;
       why = '−7.5%: missed bottom of range twice';
     } else {

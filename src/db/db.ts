@@ -2,7 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import { EXERCISES, TEMPLATES, SLOT_ORDER, initialProgramState } from '../data/library';
 import { SCHEMA_VERSION } from '../types';
 import type { CheckIn, Exercise, ProgramState, Session, Settings, SlotId } from '../types';
-import { migrateToV2 } from './migrate';
+import { emptyWorkoutsToSkips, migrateToV2 } from './migrate';
 
 export interface TemplateRow { slot: SlotId; ids: string[]; }
 
@@ -38,6 +38,7 @@ export async function ensureSeeded(): Promise<void> {
       const have = new Set((await db.exercises.toArray()).map((e) => e.id));
       const missing = EXERCISES.filter((e) => !have.has(e.id));
       if (missing.length) await db.exercises.bulkAdd(missing);
+      await emptyWorkoutsToSkips(db);
       return;
     }
     await db.exercises.bulkPut(EXERCISES);

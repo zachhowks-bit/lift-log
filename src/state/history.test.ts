@@ -92,3 +92,20 @@ describe('highlights', () => {
     expect([d.getDay(), d.getDate(), d.getHours()]).toEqual([1, 5, 0]);
   });
 });
+
+describe('skippedAgain', () => {
+  it('flags an exercise left empty two Push A workouts running, and can drop it from the plan', async () => {
+    const { skippedAgain, removeFromPlan } = await import('./history');
+    // Push A twice, logging only the first exercise; Cable crunch (last in Push A) stays empty both times.
+    const first = await workout(T0, 50);
+    expect(await skippedAgain(first.id)).toEqual([]); // no earlier Push A to compare with
+    for (let i = 1; i <= 5; i++) await workout(T0 + i * DAY, 10);
+    const second = await workout(T0 + 6 * DAY, 52.5);
+    const flagged = await skippedAgain(second.id);
+    expect(flagged.map((f) => f.exerciseId)).toContain('cableCrunch');
+    expect(flagged[0]).toMatchObject({ slot: 'pushA', slotShort: 'Push A' });
+    await removeFromPlan('pushA', 'cableCrunch');
+    expect((await db.templates.get('pushA'))!.ids).not.toContain('cableCrunch');
+    expect((await skippedAgain(second.id)).map((f) => f.exerciseId)).not.toContain('cableCrunch');
+  });
+});

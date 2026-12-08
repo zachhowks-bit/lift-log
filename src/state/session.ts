@@ -58,11 +58,20 @@ export async function getActiveSession(): Promise<Session | null> {
 }
 
 export async function startNextSession(now: number): Promise<Session> {
+  return startSession(now, false);
+}
+
+/**
+ * Opens a workout: the next one in the rotation, or (makeUp) the one skipped earlier.
+ * An already open workout is returned as is.
+ */
+export async function startSession(now: number, makeUp: boolean): Promise<Session> {
   return db.transaction('rw', [db.sessions, db.exercises, db.templates, db.programState], async () => {
     const existing = await getActiveSession();
     if (existing) return existing;
     const state = await getState();
-    const slot: SlotId = SLOT_ORDER[state.nextSlotIndex % SLOT_ORDER.length];
+    if (makeUp && !state.skipped) throw new Error('No skipped workout to do.');
+    const slot: SlotId = makeUp ? state.skipped!.slot : SLOT_ORDER[state.nextSlotIndex % SLOT_ORDER.length];
     const week = weekInBlock(state.sessionsInBlock);
     const lib = await loadLib();
     const tpl = await db.templates.get(slot);
@@ -74,6 +83,7 @@ export async function startNextSession(now: number): Promise<Session> {
       slot, startedAt: now, finishedAt: null, blockNumber: state.blockNumber, weekInBlock: week,
       entries, restEndsAt: null, lastLoggedExerciseId: null,
     };
+    if (makeUp) session.makeUp = true;
     session.id = await db.sessions.add(session);
     return session;
   });
@@ -197,8 +207,11 @@ export async function finishSession(sessionId: number, now: number): Promise<{ c
     let state = await getState();
     state = {
       ...state,
-      nextSlotIndex: (state.nextSlotIndex + 1) % SLOT_ORDER.length,
+      // A make-up workout slots in without moving the rotation.
+      nextSlotIndex: s.makeUp ? state.nextSlotIndex : (state.nextSlotIndex + 1) % SLOT_ORDER.length,
       sessionsInBlock: state.sessionsInBlock + 1,
+      // The skipped workout is done, either as a make-up or because the rotation came round to it.
+      skipped: state.skipped && state.skipped.slot === s.slot ? null : state.skipped ?? null,
     };
 
     if (state.sessionsInBlock % SESSIONS_PER_ROUND === 0 && weekInBlock(state.sessionsInBlock - 1) < 5 && !state.legRampFrozen) {

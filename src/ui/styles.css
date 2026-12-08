@@ -525,3 +525,19 @@ h1, h2, h3, p { margin: 0; }
 .spark { grid-column: 3; grid-row: 1 / span 2; color: var(--accent); }
 
 .warmup-hint { background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 10px; font-size: 15px; font-weight: 600; }
+
+/* Skipped workout waiting */
+.skipped { background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.skipped-title { font-size: 18px; font-weight: 800; }
+.skipped-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+
+.nudge { background: var(--surface); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+
+.matches { display: flex; flex-direction: column; gap: 6px; }
+
+.fix { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; }
+.fix summary { color: var(--accent); font-weight: 700; cursor: pointer; min-height: 32px; }
+.fix[open] { gap: 8px; }
+.matches .sheet-item { background: var(--surface); border: 1px solid var(--accent); }
+.fix .field { margin-top: 6px; }
+.fix .btn { margin-top: 2px; }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { workoutDetail, type WorkoutDetail as Detail } from '../../state/history';
+import { removeFromPlan, skippedAgain, workoutDetail, type SkippedAgain, type WorkoutDetail as Detail } from '../../state/history';
 import { deleteSet, deleteWorkout, editSet } from '../../state/session';
 import type { SetLog } from '../../types';
 import SetEditSheet from '../components/SetEditSheet';
@@ -19,6 +19,8 @@ interface Props {
 export default function WorkoutDetail({ id, mode, onBack, onError }: Props) {
   const [d, setD] = useState<Detail | null | undefined>(undefined);
   const [editing, setEditing] = useState<{ exerciseId: string; index: number } | null>(null);
+  const [nudges, setNudges] = useState<SkippedAgain[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -28,6 +30,12 @@ export default function WorkoutDetail({ id, mode, onBack, onError }: Props) {
     }
   }, [id, onError]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (mode !== 'summary') return;
+    let alive = true;
+    skippedAgain(id).then((n) => { if (alive) setNudges(n); }, () => undefined);
+    return () => { alive = false; };
+  }, [id, mode]);
 
   if (d === undefined) return <main className="screen"><p className="hint">Loading…</p></main>;
   if (d === null) {
@@ -107,6 +115,28 @@ export default function WorkoutDetail({ id, mode, onBack, onError }: Props) {
       )}
 
       {done && summary.prs.length === 0 && <p className="hint">{statsLine(summary)}. Logged and counted for next time.</p>}
+
+      {nudges.map((n) => (
+        <section key={n.exerciseId} className="nudge" aria-label={`Skipped again: ${n.name}`}>
+          {removed.includes(n.exerciseId) ? (
+            <p>Removed {n.name} from {n.slotShort}. You can add it back in Settings.</p>
+          ) : (
+            <>
+              <p><strong>{n.name}</strong> was skipped the last 2 times you did {n.slotShort}.</p>
+              <div className="skipped-actions">
+                <button type="button" className="btn btn-primary" onClick={() => void removeFromPlan(n.slot, n.exerciseId)
+                  .then(() => setRemoved((r) => [...r, n.exerciseId]), (e) => onError(errMsg(e)))}>
+                  Remove from {n.slotShort}
+                </button>
+                <button type="button" className="btn btn-ghost"
+                  onClick={() => setNudges((all) => all.filter((x) => x.exerciseId !== n.exerciseId))}>
+                  Keep it
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      ))}
 
       {session.entries.filter((e) => e.sets.length > 0).map((e) => (
         <section key={e.exerciseId} className="card card-static" aria-label={names[e.exerciseId]}>

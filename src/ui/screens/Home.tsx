@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getHomeInfo, type HomeInfo } from '../../state/home';
 import { startNextSession } from '../../state/session';
+import { dismissSkipped, skipNextWorkout, startSkippedWorkout } from '../../state/skip';
 import WorkoutRow from '../components/WorkoutRow';
 
 interface Props {
@@ -12,16 +13,31 @@ interface Props {
 }
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const fmtDay = (t: number) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
 export default function Home({ onOpenWorkout, onOpenCheckIn, onOpenDetail, onOpenHistory, onError }: Props) {
   const [info, setInfo] = useState<HomeInfo | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     getHomeInfo(Date.now()).then((i) => { if (alive) setInfo(i); }, (e) => onError(msg(e)));
     return () => { alive = false; };
-  }, [onError]);
+  }, [onError, tick]);
+
+  const act = async (fn: () => Promise<unknown>, thenOpen = false) => {
+    setBusy(true);
+    try {
+      await fn();
+      if (thenOpen) { onOpenWorkout(); return; }
+      setTick((t) => t + 1);
+    } catch (e) {
+      onError(msg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const start = async () => {
     if (!info) return;
@@ -49,7 +65,7 @@ export default function Home({ onOpenWorkout, onOpenCheckIn, onOpenDetail, onOpe
         <div className="banner" role="status">Back up your data — Settings → Export backup</div>
       )}
       <section className="hero">
-        <h2 className="hero-slot">{resuming ? 'In progress' : 'Next'}: {info.slotName}</h2>
+        <h2 className="hero-slot">{resuming ? (info.makeUp ? 'Making up' : 'In progress') : 'Next'}: {info.slotName}</h2>
         <p className="hero-block">Block {info.blockNumber} · Round {info.week} · {info.targetRir}</p>
         {checkInFirst ? (
           <>
@@ -63,7 +79,28 @@ export default function Home({ onOpenWorkout, onOpenCheckIn, onOpenDetail, onOpe
             {resuming ? 'Resume' : 'Start'}
           </button>
         )}
+        {!resuming && !checkInFirst && (
+          <button type="button" className="btn btn-ghost" disabled={busy}
+            onClick={() => void act(() => skipNextWorkout(Date.now()))}>
+            Skip {info.slotShort} for now
+          </button>
+        )}
       </section>
+      {info.skipped && !checkInFirst && (
+        <section className="skipped" aria-labelledby="skipped-h">
+          <h3 className="skipped-title" id="skipped-h">You skipped {info.skipped.slotName}</h3>
+          <p className="hint">on {fmtDay(info.skipped.at)}. Do it now, or carry on with the plan.</p>
+          <div className="skipped-actions">
+            <button type="button" className="btn btn-primary" disabled={busy}
+              onClick={() => void act(() => startSkippedWorkout(Date.now()), true)}>
+              Do it now
+            </button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void act(dismissSkipped)}>
+              Forget it
+            </button>
+          </div>
+        </section>
+      )}
       <section className="last" aria-labelledby="recent-h">
         <h3 className="section-label" id="recent-h">Recent workouts</h3>
         {info.recent.length === 0 ? <p className="hint">No workouts yet.</p> : (

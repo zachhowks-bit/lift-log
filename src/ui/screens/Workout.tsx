@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { addCustomExercise, getExercises, slotName } from '../../state/library';
+import { skipOpenWorkout } from '../../state/skip';
 import { deleteSet, discardWorkout, editSet, finishSession, getActiveSession, logSet, skipRest, swapExercise } from '../../state/session';
 import { isWorking } from '../../engine/rules';
 import { defaultKneePain, swapOptions } from '../../state/workout';
-import type { Exercise, Session, SetLog } from '../../types';
+import type { Muscle, Exercise, Session, SetLog } from '../../types';
 import { beep } from '../audio';
 import ExerciseCard from '../components/ExerciseCard';
 import RestTimer from '../components/RestTimer';
@@ -105,12 +106,12 @@ export default function Workout({ onExit, onFinished, onError }: Props) {
     }
   };
 
-  const swapOther = async (name: string, always: boolean) => {
+  const swapOther = async (name: string, always: boolean, muscle: Muscle) => {
     const from = swapFor ? lib[swapFor] : undefined;
     if (!from) return;
     try {
       const ex = await addCustomExercise({
-        name, type: from.type, primary: from.primary[0], equipment: from.equipment,
+        name, type: from.type, primary: muscle, equipment: from.equipment,
         lower: from.lower, kneeSensitive: false,
       });
       setLib(await getExercises());
@@ -151,6 +152,18 @@ export default function Workout({ onExit, onFinished, onError }: Props) {
     }
   };
 
+  const skipThis = async () => {
+    if (!session?.id) return;
+    setFinishing(true);
+    try {
+      await skipOpenWorkout(session.id, Date.now());
+      onExit();
+    } catch (e) {
+      onError(msg(e));
+      setFinishing(false);
+    }
+  };
+
   const finish = async () => {
     if (!session?.id) return;
     if (session.entries.some((e) => e.sets.length === 0)
@@ -168,6 +181,7 @@ export default function Workout({ onExit, onFinished, onError }: Props) {
   if (!session) return <main className="screen"><p className="hint">Loading…</p></main>;
 
   const nextId = pickExpanded(session);
+  const nothingLogged = session.entries.every((e) => e.sets.length === 0);
   const swapName = swapFor ? lib[swapFor]?.name ?? swapFor : '';
   const editSetLog = editing
     ? session.entries.find((e) => e.exerciseId === editing.exerciseId)?.sets[editing.index]
@@ -188,15 +202,29 @@ export default function Workout({ onExit, onFinished, onError }: Props) {
           onEditSet={(index) => setEditing({ exerciseId: entry.exerciseId, index })}
           firstOfWorkout={session.entries.every((e) => e.sets.length === 0)} />
       ))}
-      <button type="button" className="btn btn-finish" disabled={finishing} onClick={() => void finish()}>
-        Finish workout
-      </button>
-      <button type="button" className="btn btn-danger" disabled={finishing} onClick={() => void discard()}>
-        Discard workout
-      </button>
+      {nothingLogged ? (
+        <>
+          <button type="button" className="btn btn-finish" disabled={finishing} onClick={() => void skipThis()}>
+            {session.makeUp ? 'Not now' : 'Skip this workout'}
+          </button>
+          <p className="hint">
+            {session.makeUp ? 'It stays waiting on Home.' : 'Moves on to the next workout. Home offers this one again next time.'}
+          </p>
+        </>
+      ) : (
+        <>
+          <button type="button" className="btn btn-finish" disabled={finishing} onClick={() => void finish()}>
+            Finish workout
+          </button>
+          <button type="button" className="btn btn-danger" disabled={finishing} onClick={() => void discard()}>
+            Discard workout
+          </button>
+        </>
+      )}
       {swapFor && (
         <SwapSheet fromName={swapName} options={options} onPick={(id, always) => void pickSwap(id, always)}
-          onOther={(name, always) => void swapOther(name, always)} onClose={() => setSwapFor(null)} />
+          onOther={(name, always, muscle) => void swapOther(name, always, muscle)} onClose={() => setSwapFor(null)}
+          library={lib} exclude={session.entries.map((e) => e.exerciseId)} defaultMuscle={lib[swapFor]?.primary[0]} />
       )}
       {editing && editSetLog && lib[editing.exerciseId] && (
         <SetEditSheet exercise={lib[editing.exerciseId]} index={editing.index} set={editSetLog}

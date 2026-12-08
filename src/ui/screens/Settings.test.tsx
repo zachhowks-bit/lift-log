@@ -112,3 +112,20 @@ describe('Settings', () => {
     expect(await db.exercises.get('custom-belt-squat')).toMatchObject({ lower: true, kneeSensitive: true, primary: ['quads'] });
   });
 });
+
+describe('fixing your own exercises', () => {
+  it('merges a duplicate "Lat Pulldown" into the app\'s Lat pulldown', async () => {
+    const { addCustomExercise } = await import('../../state/library');
+    const c = await addCustomExercise({ name: 'Lat Pulldown', type: 'C', primary: 'midBack', equipment: 'machine', lower: false, kneeSensitive: false });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<App initial="settings" />);
+    const libSec = await screen.findByRole('region', { name: 'Exercise library' });
+    const row = within(libSec).getByText('Lat Pulldown').closest('li')!;
+    expect(within(row).getByText(/Yours · Mid back/)).toBeTruthy();
+    fireEvent.click(within(row).getByText('Fix this exercise'));
+    expect((within(row).getByLabelText('Same as') as HTMLSelectElement).value).toBe('latPulldown');
+    fireEvent.click(within(row).getByRole('button', { name: 'Merge' }));
+    await vi.waitFor(async () => expect(await db.exercises.get(c.id)).toBeUndefined());
+    await vi.waitFor(() => expect(within(screen.getByRole('region', { name: 'Exercise library' })).queryByText('Lat Pulldown')).toBeNull());
+  });
+});

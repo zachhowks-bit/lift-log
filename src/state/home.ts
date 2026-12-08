@@ -1,5 +1,5 @@
 import { db } from '../db/db';
-import { SLOT_NAMES, SLOT_ORDER } from '../data/library';
+import { SLOT_NAMES, SLOT_ORDER, SLOT_SHORT } from '../data/library';
 import { targetRirLabel, weekInBlock } from '../engine/block';
 import { backupOverdue, kneeRisingNow } from './progress';
 import { getActiveSession, isCheckInDue } from './session';
@@ -14,6 +14,12 @@ export interface HomeInfo {
   week: number;
   targetRir: string;
   activeSessionId: number | null;
+  /** The open workout is a make-up of a skipped one. */
+  makeUp: boolean;
+  /** A workout skipped earlier and not done yet; Home offers it. Null while a workout is open. */
+  skipped: { slot: SessionSlot; slotName: string; at: number } | null;
+  /** Short name of the next workout, for the Skip button. */
+  slotShort: string;
   /** Up to 3 latest finished workouts, newest first. */
   recent: WorkoutSummary[];
   backupOverdue: boolean;
@@ -42,6 +48,9 @@ export async function getHomeInfo(now: number): Promise<HomeInfo> {
     week,
     targetRir: targetRirLabel(week),
     activeSessionId: active?.id ?? null,
+    makeUp: !!active?.makeUp,
+    skipped: !active && state.skipped ? { ...state.skipped, slotName: SLOT_NAMES[state.skipped.slot] } : null,
+    slotShort: SLOT_SHORT[slot],
     recent,
     backupOverdue: await backupOverdue(now),
     kneeWarning,

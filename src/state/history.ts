@@ -1,7 +1,7 @@
 import { db } from '../db/db';
-import { SLOT_NAMES, SLOT_SHORT } from '../data/library';
+import { SLOT_NAMES, SLOT_ORDER, SLOT_SHORT } from '../data/library';
 import { isWorking } from '../engine/rules';
-import type { Exercise, Session, SessionSlot, SetLog } from '../types';
+import type { Exercise, Session, SessionSlot, SetLog, SlotId } from '../types';
 
 const DAY_MS = 86_400_000;
 
@@ -216,4 +216,34 @@ export async function highlights(now: number): Promise<Highlights> {
     weeks,
     gains,
   };
+}
+
+// ---- Exercises that keep getting skipped
+
+export interface SkippedAgain { exerciseId: string; name: string; slot: SlotId; slotShort: string }
+
+/**
+ * Exercises in this finished workout's plan that had no sets here and also none the previous time
+ * this workout was done: candidates to drop from the plan. Empty for imported or old-plan workouts.
+ */
+export async function skippedAgain(sessionId: number): Promise<SkippedAgain[]> {
+  const s = await db.sessions.get(sessionId);
+  if (!s || s.finishedAt === null || !(SLOT_ORDER as string[]).includes(s.slot)) return [];
+  const slot = s.slot as SlotId;
+  const prev = (await finishedAsc()).filter((x) => x.slot === slot && x.startedAt < s.startedAt).pop();
+  if (!prev) return [];
+  const plan = (await db.templates.get(slot))?.ids ?? [];
+  const lib = await nameMap();
+  return s.entries
+    .filter((e) => e.sets.length === 0 && plan.includes(e.exerciseId))
+    .filter((e) => prev.entries.some((p) => p.exerciseId === e.exerciseId && p.sets.length === 0))
+    .map((e) => ({ exerciseId: e.exerciseId, name: lib[e.exerciseId]?.name ?? e.exerciseId, slot, slotShort: SLOT_SHORT[slot] }));
+}
+
+/** Take an exercise out of a workout's plan (its history stays). */
+export async function removeFromPlan(slot: SlotId, exerciseId: string): Promise<void> {
+  await db.transaction('rw', db.templates, async () => {
+    const t = await db.templates.get(slot);
+    if (t) await db.templates.put({ slot, ids: t.ids.filter((id) => id !== exerciseId) });
+  });
 }
